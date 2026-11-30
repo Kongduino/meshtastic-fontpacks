@@ -119,6 +119,22 @@ int draw(OLEDDisplay *display, int x, int y, int fontHeight, uint32_t cp);
 /// The line height of the packs (the tallest), 0 when none is installed
 int lineHeight();
 
+/// A glyph of the packs, for a renderer other than OLEDDisplay (the MUI's LVGL fonts)
+struct Glyph {
+    uint8_t advance;    // pixels from this pen position to the next
+    uint8_t width;      // the bitmap, 0 x 0 for a blank (a space)
+    uint8_t height;
+    int8_t xOffset;     // the bitmap's left from the pen
+    int8_t yOffset;     // the bitmap's top from the top of the pack's line box
+    uint8_t lineHeight; // the pack's line box
+    uint8_t baseline;   // the baseline from the top of the line box
+};
+
+/// The glyph of a code point for text of lineHeight pixels (the pack whose line fits it best; 0: the first pack that has
+/// it, as draw() does), and its bitmap in bits (1 bit per pixel, MSB first, rows not padded: fp_pixel), at most bitsSize
+/// bytes (bits nullptr: the glyph only). False when no pack has it, or it can't be read. Any thread
+bool glyph(uint32_t cp, uint8_t lineHeight, Glyph &g, uint8_t *bits, size_t bitsSize);
+
 /// Decodes the UTF-8 character at s (at most len bytes): its code point, and its length in charLen. An invalid
 /// sequence gives U+FFFD and a length of 1.
 uint32_t decodeUtf8(const char *s, size_t len, size_t &charLen);

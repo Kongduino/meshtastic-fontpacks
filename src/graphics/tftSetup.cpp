@@ -17,6 +17,21 @@
 #endif
 #include "util/ISpiLock.h"
 
+#include "graphics/fontpack/FontPacks.h"
+#if HAS_FONTPACKS
+#include "graphics/common/FontPackFont.h"
+
+// The MUI's fallback fonts (device-ui FontPackFont) take their glyphs from the installed packs
+static bool fontPackGlyph(uint32_t cp, uint8_t lineHeight, fontpack_glyph_t *glyph, uint8_t *bits, size_t bitsSize)
+{
+    graphics::FontPacks::Glyph g;
+    if (!graphics::FontPacks::glyph(cp, lineHeight, g, bits, bitsSize))
+        return false;
+    *glyph = {g.advance, g.width, g.height, g.xOffset, g.yOffset, g.lineHeight, g.baseline};
+    return true;
+}
+#endif
+
 #ifdef ARCH_PORTDUINO
 #include "PortduinoGlue.h"
 #endif
@@ -402,6 +417,9 @@ void tft_task_handler(void *param = nullptr)
 
 void tftSetup(void)
 {
+#if HAS_FONTPACKS
+    fontpack_set_provider(fontPackGlyph);
+#endif
 #ifdef SENSECAP_INDICATOR
     RemoteStorage::setBackend(new IndicatorRemoteFS());
     // the second bus is bridged to the RP2040, keep the keyboard scan off the

@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <strings.h>
+#include <utility>
 #include <vector>
 
 // A pack received as a file must leave this much of the filesystem free (settings, node database, messages)
@@ -294,16 +295,38 @@ void loadPacks()
         clearEntry(cache[i], UINT32_MAX);
 }
 
-/// The cache entry of a code point, looked up in the packs (in order) when it isn't cached
-CacheEntry &lookup(uint32_t cp)
+/// The packs in the order text of a line height prefers them (0: as installed): the tallest whose line box fits it (2
+/// pixels to spare), then the others, shortest first. Returns their number
+int packOrder(uint8_t lineHeight, int8_t *order)
 {
-    CacheEntry &e = cache[cp % FONTPACK_CACHE_SIZE];
-    if (e.cp == cp)
+    for (int i = 0; i < packCount; i++)
+        order[i] = i;
+    if (lineHeight == 0)
+        return packCount;
+    auto rank = [&](int i) {
+        const int lh = packs[i]->pack.line_height;
+        return lh <= lineHeight + 2 ? -lh : 1000 + lh;
+    };
+    for (int i = 1; i < packCount; i++) // insertion sort, stable: the installed order breaks ties
+        for (int j = i; j > 0 && rank(order[j]) < rank(order[j - 1]); j--)
+            std::swap(order[j], order[j - 1]);
+    return packCount;
+}
+
+/// The cache entry of a code point, looked up in the packs (in packOrder) when it isn't cached
+CacheEntry &lookup(uint32_t cp, uint8_t lineHeight = 0)
+{
+    const uint32_t key = cp | (uint32_t)lineHeight << 24; // code points take 21 bits
+    CacheEntry &e = cache[key % FONTPACK_CACHE_SIZE];
+    if (e.cp == key)
         return e;
-    clearEntry(e, cp);
+    clearEntry(e, key);
     touchFlash();
     readFailed = false;
-    for (int i = 0; i < packCount; i++) {
+    int8_t order[FONTPACK_MAX_PACKS];
+    const int n = packOrder(lineHeight, order);
+    for (int k = 0; k < n; k++) {
+        const int i = order[k];
         if (fp_find(&packs[i]->pack, cp, &e.glyph)) {
             e.packIndex = i;
             if (fp_bitmap_size(&e.glyph) <= sizeof(e.bitmap))
@@ -786,6 +809,29 @@ uint32_t decodeUtf8(const char *s, size_t len, size_t &charLen)
     const uint32_t cp = fp_utf8_next(&p, s + len);
     charLen = p - s;
     return cp;
+}
+
+bool glyph(uint32_t cp, uint8_t lineHeight, Glyph &g, uint8_t *bits, size_t bitsSize)
+{
+    concurrency::LockGuard guard(&packLock());
+    if (!ensureLoaded())
+        return false;
+    const CacheEntry &e = lookup(cp, lineHeight);
+    if (e.packIndex < 0)
+        return false;
+    const fp_pack &pack = packs[e.packIndex]->pack;
+    g = {e.glyph.advance,  e.glyph.width,    e.glyph.height, e.glyph.x_offset,
+         e.glyph.y_offset, pack.line_height, pack.baseline};
+    const uint32_t size = fp_bitmap_size(&e.glyph);
+    if (size == 0 || !bits)
+        return true;
+    if (size > bitsSize)
+        return false;
+    if (e.bitmapCached) {
+        memcpy(bits, e.bitmap, size);
+        return true;
+    }
+    return fp_read_bitmap(&pack, &e.glyph, bits, bitsSize);
 }
 
 } // namespace FontPacks
