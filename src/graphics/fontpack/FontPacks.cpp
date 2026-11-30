@@ -296,19 +296,26 @@ void loadPacks()
 }
 
 /// The packs in the order text of a line height prefers them (0: as installed): the tallest whose line box fits it (2
-/// pixels to spare), then the others, shortest first. Returns their number
+/// pixels to spare), then the others, shortest first. Of two the same height, the one with fewer glyphs: a pack made for
+/// one language (ja16, Japanese kanji forms) beside a general one (cjk16) gives its forms, the general one the rest.
+/// Returns their number
 int packOrder(uint8_t lineHeight, int8_t *order)
 {
     for (int i = 0; i < packCount; i++)
         order[i] = i;
     if (lineHeight == 0)
         return packCount;
-    auto rank = [&](int i) {
-        const int lh = packs[i]->pack.line_height;
-        return lh <= lineHeight + 2 ? -lh : 1000 + lh;
+    auto before = [&](int a, int b) {
+        const int la = packs[a]->pack.line_height, lb = packs[b]->pack.line_height;
+        const bool fa = la <= lineHeight + 2, fb = lb <= lineHeight + 2;
+        if (fa != fb)
+            return fa;
+        if (la != lb)
+            return fa ? la > lb : la < lb;
+        return packs[a]->pack.glyph_count < packs[b]->pack.glyph_count;
     };
-    for (int i = 1; i < packCount; i++) // insertion sort, stable: the installed order breaks ties
-        for (int j = i; j > 0 && rank(order[j]) < rank(order[j - 1]); j--)
+    for (int i = 1; i < packCount; i++) // insertion sort, stable: the installed order breaks the remaining ties
+        for (int j = i; j > 0 && before(order[j], order[j - 1]); j--)
             std::swap(order[j], order[j - 1]);
     return packCount;
 }

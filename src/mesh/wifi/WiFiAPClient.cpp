@@ -242,7 +242,12 @@ static void onNetworkConnected()
         }
 #endif
 #if !MESHTASTIC_EXCLUDE_SOCKETAPI
+        // MUI_SOCKET_API: a board with room for both keeps the TCP API under the MUI (screen capture, tools)
+#ifdef MUI_SOCKET_API
+        if (true) {
+#else
         if (config.display.displaymode != meshtastic_Config_DisplayConfig_DisplayMode_COLOR) {
+#endif
             initApiServer();
         }
 #endif
